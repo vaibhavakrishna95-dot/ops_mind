@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>OpsMind</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0f1420;--card:#171e2e;--tx:#e6ebf5;--mut:#8a96ad;--ok:#34d399;--bad:#f87171;--acc:#60a5fa}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid #263049}
+h1{font-size:20px;margin:0}.pill{padding:4px 12px;border-radius:99px;font-size:13px;background:#1f2a40}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad);background:#3b1d24}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;padding:16px 24px}
+.card{background:var(--card);border-radius:12px;padding:16px}.card h2{margin:0 0 10px;font-size:14px;color:var(--mut);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;grid-column:1/-1}
+.kpi{background:var(--card);border-radius:12px;padding:14px}.kpi small{color:var(--mut)}.kpi b{display:block;font-size:24px;margin-top:4px}
+.kpi.hot b{color:var(--bad)}
+button{background:#22304d;color:var(--tx);border:0;padding:8px 12px;border-radius:8px;cursor:pointer;margin:0 6px 6px 0}
+button:hover{background:#2c3f66}
+.ev{font-size:13px;padding:6px 0;border-bottom:1px solid #243049}.ev.alert{color:var(--bad)}.ev.action{color:var(--ok)}
+.bar{height:8px;background:#243049;border-radius:4px;margin:3px 0 8px}.bar i{display:block;height:100%;background:var(--acc);border-radius:4px}
+input{width:100%;padding:10px;border-radius:8px;border:1px solid #2b3856;background:#0f1420;color:var(--tx)}
+#chat{font-size:14px;line-height:1.5;margin-top:8px;color:#cfd8ea}
+.full{grid-column:1/-1}
+</style></head><body>
+<header><h1>OpsMind <span style="color:var(--mut);font-weight:400">· operational intelligence</span></h1>
+<div><span id="models" class="pill"></span> <span id="status" class="pill">starting…</span></div></header>
+<main>
+<div class="kpis" id="kpis"></div>
+<div class="card full"><h2>LIVE METRICS (normalised) &amp; CPU FORECAST</h2><canvas id="ch" height="90"></canvas></div>
+<div class="card"><h2>DEEP LEARNING · AUTOENCODER RECONSTRUCTION ERROR</h2><canvas id="ae" height="130"></canvas>
+<div id="scores" style="font-size:13px;color:var(--mut)"></div></div>
+<div class="card"><h2>AGENT DIAGNOSIS</h2><div id="diag">No incident.</div></div>
+<div class="card"><h2>CONTROLS</h2>
+<button onclick="inj('cpu_saturation')">CPU saturation</button><button onclick="inj('traffic_surge')">Traffic surge</button>
+<button onclick="inj('dependency_failure')">Dependency failure</button><button onclick="inj('slow_database')">Slow database</button>
+<label style="font-size:13px;display:block;margin-top:8px"><input type="checkbox" id="auto" checked style="width:auto" onchange="fetch('/api/auto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:this.checked})})"> Autonomous remediation</label></div>
+<div class="card"><h2>ASK THE AGENT</h2><input id="q" placeholder="What is going on right now?" onkeydown="if(event.key==='Enter')ask()"><div id="chat"></div></div>
+<div class="card full"><h2>INCIDENT TIMELINE</h2><div id="events"></div></div>
+</main>
+<script>
+const F=['cpu','latency','errors','throughput'],C=['#60a5fa','#f59e0b','#f87171','#34d399'];
+const mk=(id,ds,opt={})=>new Chart(document.getElementById(id),{type:'line',data:{labels:[],datasets:ds},options:{animation:false,elements:{point:{radius:0}},plugins:{legend:{labels:{color:'#8a96ad'}}},scales:{x:{display:false},y:{ticks:{color:'#8a96ad'},grid:{color:'#1f2a40'}}},...opt}});
+const ch=mk('ch',[...F.map((f,i)=>({label:f,data:[],borderColor:C[i],borderWidth:1.5})),{label:'cpu forecast',data:[],borderColor:'#fff',borderDash:[4,4],borderWidth:1.5}]);
+const ae=mk('ae',[{label:'error',data:[],borderColor:'#a78bfa'},{label:'threshold',data:[],borderColor:'#f87171',borderDash:[4,4]}]);
+const aeHist=[];
+async function inj(k){await fetch('/api/inject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:k})})}
+async function ask(){const q=document.getElementById('q').value;if(!q)return;
+ const r=await(await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q})})).json();
+ document.getElementById('chat').textContent=r.answer+'  ['+r.source+']'}
+async function tick(){
+ const s=await(await fetch('/api/state')).json();
+ if(!s.ready){document.getElementById('status').textContent='training models…';return}
+ const st=document.getElementById('status');st.textContent=s.status;st.className='pill '+(s.status==='incident'?'bad':'ok');
+ document.getElementById('models').textContent=s.torch?'PyTorch AE + IsolationForest':'IsolationForest only';
+ const h=s.history,last=h[h.length-1],z=s.info?s.info.zscores:{};
+ document.getElementById('kpis').innerHTML=F.map(f=>`<div class="kpi ${Math.abs(z[f]||0)>3?'hot':''}"><small>${f} (z=${(z[f]||0).toFixed(1)})</small><b>${last[f].toFixed(1)}</b></div>`).join('');
+ const norm=f=>{const v=h.map(r=>r[f]),m=Math.min(...v),M=Math.max(...v);return v.map(x=>(x-m)/((M-m)||1))};
+ ch.data.labels=h.map(r=>r.t);F.forEach((f,i)=>ch.data.datasets[i].data=norm(f));
+ const cpu=h.map(r=>r.cpu),cm=Math.min(...cpu),cM=Math.max(...cpu);
+ ch.data.datasets[4].data=s.forecast?[...Array(h.length-1).fill(null),(last.cpu-cm)/((cM-cm)||1),...s.forecast.pred.map(p=>(p-cm)/((cM-cm)||1))]:[];
+ ch.data.labels=[...h.map(r=>r.t),...Array(15).fill('')];ch.update();
+ if(s.info&&s.info.ae_error!==undefined){aeHist.push(s.info.ae_error);if(aeHist.length>90)aeHist.shift();
+  ae.data.labels=aeHist.map((_,i)=>i);ae.data.datasets[0].data=aeHist;ae.data.datasets[1].data=aeHist.map(()=>s.ae_threshold);ae.update();
+  document.getElementById('scores').innerHTML='IsolationForest score: '+s.info.iforest.toFixed(3)+' · AE flag: '+s.info.ae_flag}
+ const d=s.diagnosis;document.getElementById('diag').innerHTML=d?`<b>${d.cause}</b> — ${(d.confidence*100).toFixed(0)}% confidence<br><small style="color:#8a96ad">${d.reasoning}</small><p>➜ ${d.action}</p>`+d.hypotheses.map(x=>`${x.cause}<div class="bar"><i style="width:${x.p*100}%"></i></div>`).join(''):'No incident.';
+ document.getElementById('events').innerHTML=s.events.map(e=>`<div class="ev ${e.level}">${e.time} · ${e.msg}</div>`).join('')||'<small>No events yet.</small>';
+}
+setInterval(tick,1000);tick();
+</script></body></html>
