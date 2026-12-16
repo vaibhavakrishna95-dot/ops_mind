@@ -1,4 +1,4 @@
-e# OpsMind - Operational Intelligence Platform
+# OpsMind - Operational Intelligence Platform
 
 Folder guide
 - app/            Flask application: app.py, templates/index.html, requirements.txt
