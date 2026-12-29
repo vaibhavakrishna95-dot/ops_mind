@@ -7,7 +7,7 @@ Folder guide
 - presentation/   OpsMind_Presentation.pptx and PDF copy
 - images/         workflow.png, mindmap.png
 - data/           sample_telemetry.csv
-g
+
 Run the app:   cd app && pip install -r requirements.txt && python app.py   (http://localhost:5000)
 Run the test:  python tests/smoke_test.py
 Rebuild extras (run from inside scripts/): python make_images.py ; node make_presentation.js
